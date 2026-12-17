@@ -674,6 +674,16 @@ def removed_line(rec, s_pos, p_pos):
     return [p for i, p in enumerate(pts) if i == 0 or p != pts[i - 1]]
 
 
+def relocated_twins(model, stoich, rid):
+    """Reactions of the model with the same metabolites as a reaction that is no longer in it, in other compartments."""
+    index = getattr(model, "_by_base", None)
+    if index is None:
+        index = model._by_base = collections.defaultdict(list)
+        for i, r in model.rxns.items():
+            index[frozenset(m[:-1] for m in r["stoich"])].append(i)
+    return [i for i in index.get(frozenset(m[:-1] for m in stoich), []) if i != rid]
+
+
 def restore_paths(dr, removed, scope):
     mp, model, log = dr.mp, dr.model, dr.log
     drawn0 = set(mp.reactions())
@@ -709,6 +719,11 @@ def restore_paths(dr, removed, scope):
                     best = (found[0], found[1], s, p)
         if not best:
             ends_txt = " / ".join(model.name(e[2]) for e in subs) + " -> " + " / ".join(model.name(e[2]) for e in prods)
+            twins = relocated_twins(model, st, rec["id"])
+            if twins:  # the model moved the reaction to another compartment: the drawing follows the model
+                log.append(("review", "reaction relocated in the model", rec["id"], ends_txt,
+                            rec["name"] + " -> " + ", ".join(twins[:3])))
+                continue
             log.append(("review", "connection not restored (no path in the model)", rec["id"], ends_txt, rec["name"]))
             continue
         cost, path, s, p = best

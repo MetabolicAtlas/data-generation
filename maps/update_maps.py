@@ -33,6 +33,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "update"))
 sys.path.insert(0, HERE)
+import check_maps  # noqa: E402
 import maplists  # noqa: E402
 import update_model as um  # noqa: E402
 
@@ -109,6 +110,7 @@ def main():
                                        "their subsystem shows keep KEGG's arrangement")
     ap.add_argument("--link-base", help="URL of the maps on the branch of the pull request (without a trailing slash); "
                     "the summary links the maps with a changed drawing to it")
+    ap.add_argument("--check-report", help="write the items of the maps to check (map, kind, item) as TSV here")
     ap.add_argument("--summary", help="write a Markdown summary for the pull request here")
     a = ap.parse_args()
     repo = os.path.abspath(a.repo)
@@ -226,28 +228,44 @@ def main():
 
     lines = [f"**The maps are NOT fully up to date: {'; '.join(problems)}. The README still names {current}; after "
              f"the maps are corrected, change it to {version}.**", ""] if problems else []
+    dirs = {f: kind for kind, (_, files) in exported.items() for f in files}
+    try:
+        known = [check_maps.read_ids(os.path.join(model_dir, t)) for t in ("reactions.tsv", "genes.tsv")]
+    except OSError:
+        known = [None, None]  # no tables of the model: references are not checked
+    found = check_maps.problems({os.path.basename(m): open(m, "rb").read() for m in maps}, original, *known, rows)
+    check_text, check_rows = check_maps.render(found, len(maps), a.link_base, dirs, moved=len(check_maps.relocated(rows)))
+    if a.check_report:
+        with open(a.check_report, "w", encoding="utf-8") as fh:
+            fh.write("map\tkind\titem\n" + "".join("\t".join(r) + "\n" for r in check_rows))
     lines += [f"Maps of **{a.model} {version}**, fitted from the maps of {current} with `maps/update_maps.py` of "
               f"[MetabolicAtlas/data-generation](https://github.com/MetabolicAtlas/data-generation), as SVG, SBGN-ML 0.3 "
-              f"and Escher (JSON). {len(redrawn)} of {len(maps)} maps have a changed drawing; the other "
-              f"{len(maps) - len(redrawn)} only carry the new release number in their files. The rules are in "
-              "[maps/RULES.md](https://github.com/MetabolicAtlas/data-generation/blob/main/maps/RULES.md).", "",
-              f"{len(exported['subsystem'][1])} subsystem maps and {len(exported['compartment'][1])} compartment maps."]
+              f"and Escher (JSON): {len(exported['subsystem'][1])} subsystem maps and "
+              f"{len(exported['compartment'][1])} compartment maps. {len(redrawn)} maps have a changed drawing; the other "
+              f"{len(maps) - len(redrawn)} only carry the new release number in their files.", "", check_text, ""]
     redrawn_rows = [(kind, f) for kind, (_, files) in exported.items() for f in files if f in redrawn]
     if redrawn_rows:
-        lines += ["", "Maps with a changed drawing:", "", "| map | kind |", "|---|---|"]
+        lines += [f"<details><summary>Maps with a changed drawing ({len(redrawn_rows)})</summary>", "",
+                  "| map | kind |", "|---|---|"]
         for kind, f in redrawn_rows:
             link = f"[{f}]({a.link_base}/{kind}/svg/{f})" if a.link_base else f
             lines.append(f"| {link} | {kind} |")
+        lines += ["", "</details>", ""]
     described = maplists.describe(report)
     if described:
-        lines += ["", "Changes to the lists of maps:", ""] + described
+        lines += ["Changes to the lists of maps:", ""] + described + [""]
+    lines += ["<details><summary>What the map editor did, by rule</summary>", "",
+              "The rules are in [maps/RULES.md](https://github.com/MetabolicAtlas/data-generation/blob/main/maps/RULES.md). "
+              "The counts are single edits; a reaction drawn on several maps is counted once for each drawing.", ""]
     if changes:
-        lines += ["", "| rule | change | count |", "|---|---|---|"]
+        lines += ["| rule | change | count |", "|---|---|---|"]
         lines += [f"| {k[0]} | {k[1]} | {n} |" for k, n in sorted(
-            changes.items(), key=lambda x: (x[0][0][0], int(x[0][0][1:]) if x[0][0][1:].isdigit() else 0))]
+            changes.items(), key=lambda x: (x[0][0][0], int(x[0][0][1:]) if x[0][0][1:].isdigit() else 0)) if k[0] != "R11"]
     if review:
-        lines += ["", "Left for review:", "", "| item | count |", "|---|---|"]
+        lines += ["", "Items the editor could not settle (limits of the editor; the ones that need a decision are listed "
+                  "above):", "", "| item | count |", "|---|---|"]
         lines += [f"| {k} | {n} |" for k, n in review.most_common()]
+    lines += ["", "</details>"]
     summary = "\n".join(lines)[:60000] + "\n"  # GitHub refuses a description over 65536 characters
     print(summary)
     if a.summary:

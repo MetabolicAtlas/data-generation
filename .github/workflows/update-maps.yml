@@ -108,7 +108,7 @@ jobs:
           set +e
           python -u ../data-generation/maps/update_maps.py --model "$MODEL" --repo . --version "$VERSION" $FORCE \
             --link-base "https://github.com/$GITHUB_REPOSITORY/blob/$BRANCH" \
-            --work-dir ../work --summary ../summary.md 2>&1 | tee ../update.log
+            --work-dir ../work --summary ../summary.md --check-report ../map-check.tsv 2>&1 | tee ../update.log
           status=${PIPESTATUS[0]}
           set -e
           echo "status=$status" >> "$GITHUB_OUTPUT"
@@ -157,6 +157,7 @@ jobs:
           path: |
             update.log
             summary.md
+            map-check.tsv
             work/edited/changes.tsv
           if-no-files-found: ignore
 
