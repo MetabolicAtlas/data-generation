@@ -10,8 +10,10 @@ A map is listed only for a problem that a person has to deal with. Each kind of 
 - metabolite missing: a drawn reaction lacks one of its main metabolites (map editor log);
 - invalid reference: a reaction or gene on the map is not in the model.
 
-Usage: check_maps.py --model-dir <folder with reactions.tsv and genes.tsv> --repo <maps repository> [--base <maps of
-the previous release>] [--out report.tsv]; prints the maps to check.
+Usage: check_maps.py (--model-dir <folder with reactions.tsv and genes.tsv> | --model Human-GEM) --repo <maps
+repository> [--base <maps of the previous state>] [--link-base <URL of the maps>] [--out report.tsv]
+[--comment comment.md]; prints the maps to check. With --model the tables are downloaded for the release that the README
+names. Without the log of the map editor only new islands and invalid references are found. The exit status is 0.
 """
 import argparse
 import collections
@@ -153,25 +155,47 @@ def render(found, total, link_base=None, dirs=None, limit=40, moved=0):
     return "\n".join(lines), rows
 
 
+MARKER = "<!-- maps-check -->"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model-dir", required=True, help="folder with reactions.tsv and genes.tsv of the model")
+    ap.add_argument("--model-dir", help="folder with reactions.tsv and genes.tsv of the model")
+    ap.add_argument("--model", help="model of the maps repository (Human-GEM): downloads the tables of the release "
+                    "that the README names, instead of --model-dir")
     ap.add_argument("--repo", required=True, help="the maps repository to check")
     ap.add_argument("--base", help="maps repository of the previous state, for the new islands")
+    ap.add_argument("--link-base", help="URL of the maps in the repository, for links in the report")
     ap.add_argument("--out", help="write the report (map, kind, item) as a TSV here")
+    ap.add_argument("--comment", help="write the report as a Markdown comment here")
     a = ap.parse_args()
+    if bool(a.model_dir) == bool(a.model):
+        ap.error("give either --model-dir or --model")
 
     def load(repo):
         return {os.path.basename(p): open(p, "rb").read() for k in KINDS for p in glob.glob(os.path.join(repo, k, "svg", "*.svg"))}
 
+    model_dir = a.model_dir
+    version = None
+    if a.model:
+        import tempfile
+        import update_maps
+        version = update_maps.readme_version(a.repo, a.model)
+        model_dir = tempfile.mkdtemp()
+        update_maps.download(a.model, version, model_dir)
     maps = load(a.repo)
-    found = problems(maps, load(a.base) if a.base else {}, read_ids(os.path.join(a.model_dir, "reactions.tsv")),
-                     read_ids(os.path.join(a.model_dir, "genes.tsv")), [])
-    text, rows = render(found, len(maps))
+    dirs = {os.path.basename(p): k for k in KINDS for p in glob.glob(os.path.join(a.repo, k, "svg", "*.svg"))}
+    found = problems(maps, load(a.base) if a.base else {}, read_ids(os.path.join(model_dir, "reactions.tsv")),
+                     read_ids(os.path.join(model_dir, "genes.tsv")), [])
+    text, rows = render(found, len(maps), link_base=a.link_base, dirs=dirs)
     print(text)
     if a.out:
         with open(a.out, "w", encoding="utf-8") as fh:
             fh.write("map\tkind\titem\n" + "".join("\t".join(r) + "\n" for r in rows))
+    if a.comment:
+        tail = f"\n\nChecked against {a.model} {version}." if version else ""
+        with open(a.comment, "w", encoding="utf-8") as fh:
+            fh.write(MARKER + "\n" + text + tail + "\n")
     sys.exit(0)
 
 
