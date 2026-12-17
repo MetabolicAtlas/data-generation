@@ -234,7 +234,7 @@ def main():
     except OSError:
         known = [None, None]  # no tables of the model: references are not checked
     found = check_maps.problems({os.path.basename(m): open(m, "rb").read() for m in maps}, original, *known, rows)
-    check_text, check_rows = check_maps.render(found, len(maps), a.link_base, dirs)
+    check_text, check_rows = check_maps.render(found, len(maps), a.link_base, dirs, moved=len(check_maps.relocated(rows)))
     if a.check_report:
         with open(a.check_report, "w", encoding="utf-8") as fh:
             fh.write("map\tkind\titem\n" + "".join("\t".join(r) + "\n" for r in check_rows))

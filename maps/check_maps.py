@@ -114,7 +114,13 @@ def problems(maps, old_maps, reactions, genes, log_rows):
     return out
 
 
-def render(found, total, link_base=None, dirs=None, limit=40):
+def relocated(log_rows):
+    """Ids of the removed reactions that the model moved to another compartment (a reaction with the same metabolites
+    remains there)."""
+    return sorted({r[3] for r in log_rows if len(r) > 5 and r[1] == "review" and r[2].startswith("reaction relocated")})
+
+
+def render(found, total, link_base=None, dirs=None, limit=40, moved=0):
     """The Markdown section 'Maps to check' and the rows of the report (map, kind, item)."""
     maps = sorted({f["map"] for f in found})
     lines = ["### Maps to check", ""]
@@ -122,6 +128,9 @@ def render(found, total, link_base=None, dirs=None, limit=40):
         return "\n".join(lines + [f"None of the {total} maps needs a check."]), []
     lines += [f"{len(maps)} of {total} maps have something that a person has to decide or fix; the other "
               f"{total - len(maps)} need no check. All items are in the report of the run (`map-check.tsv`).", ""]
+    if moved:
+        lines += [f"Not listed: {moved} removed reactions have a counterpart with the same metabolites in another "
+                  "compartment of the model (a correction of the location); the map follows the model.", ""]
     kinds = collections.Counter(f["kind"] for f in found)
     lines += ["| What | Maps | Items |", "|---|---|---|"]
     for k in ORDER:

@@ -59,6 +59,12 @@ class Report(unittest.TestCase):
         rows = [["m.svg", "review", "connection not restored (no path in the model)", "MAR7", " -> B", "x ligase"]]
         self.assertEqual(check_maps.problems({"m.svg": svg(MAIN_12, MAIN_23)}, {}, {"MAR1", "MAR2", "MAR3"}, set(), rows), [])
 
+    def test_relocated_reactions_are_counted_and_not_listed(self):
+        rows = [["m.svg", "review", "reaction relocated in the model", "MAR7", "A -> B", "x ligase -> MAR8"],
+                ["n.svg", "review", "reaction relocated in the model", "MAR7", "A -> B", "x ligase -> MAR8"]]
+        self.assertEqual(check_maps.relocated(rows), ["MAR7"])
+        self.assertEqual(check_maps.problems({"m.svg": svg(MAIN_12, MAIN_23)}, {}, {"MAR1", "MAR2", "MAR3"}, set(), rows), [])
+
     def test_transport_maps_are_not_checked(self):
         found = check_maps.problems({"t.svg": b'<svg xmlns="http://www.w3.org/2000/svg" data-transport="1"/>'}, {}, set(), set(), [])
         self.assertEqual(found, [])
