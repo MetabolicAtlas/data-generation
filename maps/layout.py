@@ -1505,8 +1505,16 @@ def add_cofactor_dots(dr, rid, g, mets):
         p.set("d", (p.get("d") or "") + to_d(feh))
 
 
+MAIN_REACH = 600          # px: farther than `reach` (300) up to here, an existing node is linked over a routed edge
+MAIN_CROSSINGS = 2        # edges such a link, or the edge to a new node far from the reaction, may cross
+NEW_MAIN_STEPS = (STEP, 250, 350, 500, 700)  # px from the reaction at which a new node is tried, nearest first
+
+
 def complete_reactions(dr, reach=300):
-    """D5: link a drawn reaction to the nearest node of each main metabolite it is missing."""
+    """D5: link a drawn reaction to the nearest node of each main metabolite it is missing: straight when the node
+    is within `reach`, over a routed edge when it is within MAIN_REACH, else to a new node next to the reaction
+    (farther away when there is no room next to it, if the edge to it is clear)."""
+    import connect  # imports layout
     mp, model, log = dr.mp, dr.model, dr.log
     for rid, g in list(mp.reactions().items()):
         if rid not in model.rxns or g.getparent() is None:
@@ -1531,16 +1539,39 @@ def complete_reactions(dr, reach=300):
         for m in missing:
             cands = [(length(sub(translate(n), rpos)), n) for n in dr.met_nodes(m) if dr.is_main(n) and translate(n)]
             cands.sort(key=lambda t: t[0])
+            n, how = None, ""
             if cands and cands[0][0] <= reach:
-                n = cands[0][1]
+                n, how = cands[0][1], " (existing node)"
                 npos = translate(n)
+                pts = [boundary(npos, rpos, "main"), boundary(rpos, npos, "rea")]
             else:
+                for dist, cn in cands:
+                    if dist > MAIN_REACH:
+                        break
+                    npos = translate(cn)
+                    path = connect.route(dr, rpos, npos, [(rpos, 140), (npos, 80)], MAIN_CROSSINGS)
+                    if path:
+                        n, how = cn, " (existing node, routed)"
+                        pts = list(reversed(path))
+                        pts[0] = boundary(npos, pts[1], "main")
+                        pts[-1] = boundary(rpos, pts[-2], "rea")
+                        dr.space.add_edges([pts])
+                        break
+            if n is None:
                 npos = None
-                for ang in range(0, 360, 45):
-                    u = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
-                    c = add(rpos, u, STEP)
-                    if dr.space.free((c[0] - 60, c[1] - 25, c[0] + 60, c[1] + 25), 0):
+                for step in NEW_MAIN_STEPS:
+                    for ang in range(0, 360, 45 if step == STEP else 15):
+                        u = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
+                        c = add(rpos, u, step)
+                        if not dr.space.free((c[0] - 60, c[1] - 25, c[0] + 60, c[1] + 25), 0):
+                            continue
+                        if step > STEP:  # a longer edge must be clear: no node or label, few crossed edges
+                            crossed = connect.crossed(dr, [c, rpos], [(rpos, 140), (c, 80)])
+                            if crossed is None or crossed > MAIN_CROSSINGS:
+                                continue
                         npos = c
+                        break
+                    if npos is not None:
                         break
                 if npos is None:
                     log.append(("review", "main metabolite could not be placed", rid, m, model.name(m)))
@@ -1548,15 +1579,17 @@ def complete_reactions(dr, reach=300):
                 n = new_main(m, model.name(m), [], *npos)
                 append(mp.layer["nodes"], n)
                 dr.space.add(node_box(mp, n))
+                pts = [boundary(npos, rpos, "main"), boundary(rpos, npos, "rea")]
+                if step > STEP:
+                    dr.space.add_edges([pts])
+                how = " (new node)"
             dr.link(n, rid)
-            pts = [boundary(npos, rpos, "main"), boundary(rpos, npos, "rea")]
             fe.append(pts)
             rev = reversible(model.rxns[rid])
             if st[m] > 0 or rev:
                 feh.append(arrow(pts[0], pts[1]))
-            dr.band_add.append((rid, [npos, rpos]))
-            log.append(("D5", "main metabolite linked to drawn reaction", rid, m,
-                        model.name(m) + (" (existing node)" if cands and cands[0][0] <= reach else " (new node)")))
+            dr.band_add.append((rid, [npos] + pts[1:-1] + [rpos]))
+            log.append(("D5", "main metabolite linked to drawn reaction", rid, m, model.name(m) + how))
         for p in mp.edges("fes", rid)[:1]:
             p.set("d", (p.get("d") or "") + to_d(fe))
         for p in mp.edges("fehs", rid)[:1]:

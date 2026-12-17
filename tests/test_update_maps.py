@@ -50,5 +50,31 @@ class Readme(unittest.TestCase):
         self.assertIn("not empty", result.stderr)
 
 
+class Drawing(unittest.TestCase):
+    SVG = b'<svg width="10" data-modelname="humanGEM" data-modelversion="%s"><rect x="%s"/></svg>'
+
+    def test_the_model_version_is_not_part_of_the_drawing(self):
+        self.assertEqual(update_maps.drawing(self.SVG % (b"2.1.1", b"5")), update_maps.drawing(self.SVG % (b"2.2.0", b"5")))
+
+    def test_a_moved_shape_is_a_changed_drawing(self):
+        self.assertNotEqual(update_maps.drawing(self.SVG % (b"2.1.1", b"5")),
+                            update_maps.drawing(self.SVG % (b"2.1.1", b"6")))
+
+
+class TransportRows(unittest.TestCase):
+    def test_the_rows_of_the_transport_maps_are_numbered_parts(self):
+        import transport_map
+        with tempfile.TemporaryDirectory() as d:
+            table = os.path.join(d, "subsystemSVG.tsv")
+            with open(table, "w") as fh:
+                fh.write("Glycolysis\tGlycolysis\tglycolysis.svg\nTransport reactions\tOld\ttransport_old.svg\n")
+            transport_map.write_rows(table, [("transport_a.svg", "Transport: A", "Transport reactions"),
+                                             ("transport_b.svg", "Transport: B", "Transport reactions")])
+            self.assertEqual(open(table).read().split("\n"), [
+                "Glycolysis\tGlycolysis\tglycolysis.svg",
+                "Transport reactions\tPart 1\ttransport_a.svg",
+                "Transport reactions\tPart 2\ttransport_b.svg", ""])
+
+
 if __name__ == "__main__":
     unittest.main()
