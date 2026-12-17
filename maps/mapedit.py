@@ -311,6 +311,10 @@ class Map:
     def reactions(self):
         return {g.get("id"): g for g in self.layer["nodes"] if g.get("class") == "rea"}
 
+    def reaction_nodes(self, rid):
+        """Every node of reaction `rid`: a map can draw a reaction more than once, under the same id."""
+        return [g for g in self.layer["nodes"] if g.get("class") == "rea" and g.get("id") == rid]
+
     def nodes(self, kind):
         return [g for g in self.layer["nodes"] if self.classes(g)[:1] == [kind]]
 
@@ -419,10 +423,11 @@ def edit_map(path, model, out_path, review_path=None, scope=None, added_path=Non
         rep = (embedded[0], "legacy id") if len(set(embedded)) == 1 else model.replacement(rid)
         if rep and rep[0] not in rmap:
             new, how = rep
-            g.set("id", new)
-            for t in g.iter(SVG + "text"):
-                if t.text and rid in t.text:
-                    t.text = t.text.replace(rid, new)
+            for node in mp.reaction_nodes(rid):
+                node.set("id", new)
+                for t in node.iter(SVG + "text"):
+                    if t.text and rid in t.text:
+                        t.text = t.text.replace(rid, new)
             for layer in ("fes", "fehs", "ees"):
                 for p in mp.edges(layer, rid):
                     p.set("class", p.get("class").replace(rid, new))
@@ -456,8 +461,9 @@ def edit_map(path, model, out_path, review_path=None, scope=None, added_path=Non
         records.append({"id": rid, "pos": translate(g), "fe": fe, "mains": mains,
                         "name": text(model.old_rxns.get(rid, {}).get("name", ""))})
     for rid in removed:
-        g = rmap.pop(rid)
-        mp.remove(g)
+        rmap.pop(rid)
+        for g in mp.reaction_nodes(rid):
+            mp.remove(g)
         for layer in ("fes", "fehs", "ees"):
             for p in mp.edges(layer, rid):
                 if layer == "fes":
