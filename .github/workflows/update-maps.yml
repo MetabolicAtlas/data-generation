@@ -103,9 +103,11 @@ jobs:
         env:
           VERSION: ${{ steps.target.outputs.version }}
           FORCE: ${{ steps.target.outputs.force }}
+          BRANCH: ${{ steps.target.outputs.branch }}
         run: |
           set +e
           python -u ../data-generation/maps/update_maps.py --model "$MODEL" --repo . --version "$VERSION" $FORCE \
+            --link-base "https://github.com/$GITHUB_REPOSITORY/blob/$BRANCH" \
             --work-dir ../work --summary ../summary.md 2>&1 | tee ../update.log
           status=${PIPESTATUS[0]}
           set -e

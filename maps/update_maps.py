@@ -90,6 +90,11 @@ def listed_maps(table):
     return sorted({r[3] for r in maplists.read_table(table)[1] if r[3].endswith(".svg")})
 
 
+def drawing(data):
+    """An SVG map without its model version: what is left is the drawing."""
+    return re.sub(rb' data-modelversion="[^"]*"', b"", data, count=1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", required=True, help="Human-GEM or Yeast-GEM: the model repository in SysBioChalmers")
@@ -102,6 +107,8 @@ def main():
                                        "temporary folder)")
     ap.add_argument("--kegg-dir", help="KGML cache made by maps/kegg_fetch.py: added reactions that a KEGG map of "
                                        "their subsystem shows keep KEGG's arrangement")
+    ap.add_argument("--link-base", help="URL of the maps on the branch of the pull request (without a trailing slash); "
+                    "the summary links the maps with a changed drawing to it")
     ap.add_argument("--summary", help="write a Markdown summary for the pull request here")
     a = ap.parse_args()
     repo = os.path.abspath(a.repo)
@@ -128,11 +135,13 @@ def main():
     # every map in one folder (file names are unique over both kinds), with its own copies of the lists
     svg_dir = os.path.join(work, "maps")
     os.makedirs(svg_dir)
+    original = {}  # the SVG of each map as it is in the repository
     for kind in maplists.KINDS:
         for path in glob.glob(os.path.join(repo, kind, "svg", "*.svg")):
             if os.path.exists(os.path.join(svg_dir, os.path.basename(path))):
                 um.fail(f"{os.path.basename(path)} is a subsystem map and a compartment map", 1)
             shutil.copy(path, svg_dir)
+            original[os.path.basename(path)] = open(path, "rb").read()
     lists = {name: shutil.copy(os.path.join(repo, name), os.path.join(work, name)) for name in LISTS}
     report = maplists.adapt(old_yml, new_yml, lists["subsystemSVG.tsv"], lists["compartmentSVG.tsv"], svg_dir)
 
@@ -147,12 +156,10 @@ def main():
     if a.kegg_dir:
         cmd += ["--kegg-dir", os.path.abspath(a.kegg_dir)]
     run(cmd, "the map editor (mapedit.py)")
-    changed = 0
     for m in maps:
         new = os.path.join(edited, os.path.basename(m))
         if os.path.exists(new) and open(new, "rb").read() != open(m, "rb").read():
             shutil.copyfile(new, m)
-            changed += 1
 
     problems = []
     if transport:
@@ -167,6 +174,12 @@ def main():
             except SystemExit as err:
                 problems.append("the transport maps (transport_map.py) failed; some of them may be incomplete")
                 print(err, file=sys.stderr)
+    # a map is redrawn when its drawing differs; the version number in every map is replaced anyway
+    redrawn = set()
+    for m in maps:
+        name = os.path.basename(m)
+        if name not in original or drawing(open(m, "rb").read()) != drawing(original[name]):
+            redrawn.add(name)
     rows = [line.rstrip("\n").split("\t") for line in open(os.path.join(edited, "changes.tsv"), encoding="utf-8")][1:]
     errors = sorted({r[0] for r in rows if len(r) > 1 and r[1] == "error"})
     if errors:
@@ -215,9 +228,16 @@ def main():
              f"the maps are corrected, change it to {version}.**", ""] if problems else []
     lines += [f"Maps of **{a.model} {version}**, fitted from the maps of {current} with `maps/update_maps.py` of "
               f"[MetabolicAtlas/data-generation](https://github.com/MetabolicAtlas/data-generation), as SVG, SBGN-ML 0.3 "
-              f"and Escher (JSON). {changed} of {len(maps)} maps changed; the rules are in "
+              f"and Escher (JSON). {len(redrawn)} of {len(maps)} maps have a changed drawing; the other "
+              f"{len(maps) - len(redrawn)} only carry the new release number in their files. The rules are in "
               "[maps/RULES.md](https://github.com/MetabolicAtlas/data-generation/blob/main/maps/RULES.md).", "",
               f"{len(exported['subsystem'][1])} subsystem maps and {len(exported['compartment'][1])} compartment maps."]
+    redrawn_rows = [(kind, f) for kind, (_, files) in exported.items() for f in files if f in redrawn]
+    if redrawn_rows:
+        lines += ["", "Maps with a changed drawing:", "", "| map | kind |", "|---|---|"]
+        for kind, f in redrawn_rows:
+            link = f"[{f}]({a.link_base}/{kind}/svg/{f})" if a.link_base else f
+            lines.append(f"| {link} | {kind} |")
     described = maplists.describe(report)
     if described:
         lines += ["", "Changes to the lists of maps:", ""] + described

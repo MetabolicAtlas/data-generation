@@ -541,12 +541,18 @@ def write_all(model, template, svg_dir, table):
         if f.startswith("transport_") and f.endswith(".svg") and f not in names and "data-transport=" in open(p).read(2000):
             os.remove(p)
             print("removed", f)
+    write_rows(table, written)
+    return written
+
+
+def write_rows(table, written):
+    """Replace the rows of the transport maps in the subsystem map table: the maps are numbered Part 1, Part 2, ...
+    in the order they were written."""
     lines = open(table).read().rstrip("\n").split("\n")
     keep = [x for x in lines if not re.match(r"[^\t]*\t[^\t]*\ttransport_[a-z0-9_]+\.svg\s*$", x)]
-    keep += [f"{sub}\t{t}\t{f}" for f, t, sub in written]
+    keep += [f"{sub}\tPart {i}\t{f}" for i, (f, _, sub) in enumerate(written, 1)]
     with open(table, "w") as fh:
         fh.write("\n".join(keep) + "\n")
-    return written
 
 
 def main():
