@@ -1,6 +1,8 @@
 """The checks that decide which maps are listed for a person (check_maps.py)."""
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -73,6 +75,29 @@ class Report(unittest.TestCase):
         text, out = check_maps.render([], 4)
         self.assertIn("None of the 4 maps", text)
         self.assertEqual(out, [])
+
+
+class Command(unittest.TestCase):
+    def test_the_comment_starts_with_the_marker_and_the_exit_status_is_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("reactions.tsv", "genes.tsv"):
+                with open(os.path.join(tmp, name), "w") as fh:
+                    fh.write("id\nMAR1\nMAR2\nMAR3\n")
+            for repo in ("new", "old"):
+                os.makedirs(os.path.join(tmp, repo, "subsystem", "svg"))
+            with open(os.path.join(tmp, "new", "subsystem", "svg", "a.svg"), "wb") as fh:
+                fh.write(svg(MAIN_12, MAIN_3, reactions=("MAR1", "MAR2", "MAR3", "MAR9")))
+            with open(os.path.join(tmp, "old", "subsystem", "svg", "a.svg"), "wb") as fh:
+                fh.write(svg(MAIN_12, MAIN_23))
+            comment = os.path.join(tmp, "comment.md")
+            run = subprocess.run([sys.executable, os.path.join(HERE, "..", "maps", "check_maps.py"), "--model-dir", tmp,
+                                  "--repo", os.path.join(tmp, "new"), "--base", os.path.join(tmp, "old"),
+                                  "--comment", comment], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            with open(comment) as fh:
+                text = fh.read()
+        self.assertTrue(text.startswith(check_maps.MARKER))
+        self.assertIn("MAR9", text)
 
 
 if __name__ == "__main__":

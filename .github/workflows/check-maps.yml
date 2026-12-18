@@ -1,0 +1,84 @@
+# Checks the maps of a pull request in a maps repository (SysBioChalmers/Human-maps, Yeast-maps) and posts the maps
+# that need a person as one comment on the pull request, updated at every push.
+#
+# A reusable workflow: the maps repository calls it on pull requests (see the check-maps.yml of Human-maps). It runs
+# maps/check_maps.py against the tables of the model release that the README names, and compares the maps with those
+# of the base branch to find new islands. The check only reports: the workflow succeeds whatever it finds. The calling
+# workflow needs the permissions contents: read and pull-requests: write. For a pull request from a fork the token
+# cannot write the comment, and the report is added to the log of the run instead.
+
+name: Check maps
+
+on:
+  workflow_call:
+    inputs:
+      model:
+        description: "Model of the maps repository, for example Human-GEM"
+        required: true
+        type: string
+      data_generation_ref:
+        description: "Branch or tag of MetabolicAtlas/data-generation that supplies the tools"
+        required: false
+        type: string
+        default: main
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the maps of the pull request
+        uses: actions/checkout@v4
+        with:
+          path: maps-repo
+
+      - name: Check out the maps of the base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: maps-base
+
+      - name: Check out data-generation (the map tools)
+        uses: actions/checkout@v4
+        with:
+          repository: MetabolicAtlas/data-generation
+          ref: ${{ inputs.data_generation_ref }}
+          path: data-generation
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the packages
+        run: pip install pyyaml lxml PyGithub packaging
+
+      - name: Check the maps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python data-generation/maps/check_maps.py --model "${{ inputs.model }}" --repo maps-repo --base maps-base \
+            --link-base "https://github.com/${{ github.event.pull_request.head.repo.full_name }}/blob/${{ github.event.pull_request.head.sha }}" \
+            --out map-check.tsv --comment comment.md > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post or update the comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
+            --jq '[.[] | select(.body | startswith("<!-- maps-check -->"))] | first | .id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" -F body=@comment.md
+          else
+            gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file comment.md
+          fi
+
+      - name: Keep the report
+        uses: actions/upload-artifact@v4
+        with:
+          name: map-check
+          path: |
+            map-check.tsv
+            comment.md
