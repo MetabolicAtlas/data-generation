@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "update"))
 sys.path.insert(0, HERE)
 import check_maps  # noqa: E402
 import maplists  # noqa: E402
+import review  # noqa: E402
 import update_model as um  # noqa: E402
 
 FORMATS = ("svg", "sbgn", "escher")
@@ -111,6 +112,8 @@ def main():
     ap.add_argument("--link-base", help="URL of the maps on the branch of the pull request (without a trailing slash); "
                     "the summary links the maps with a changed drawing to it")
     ap.add_argument("--check-report", help="write the items of the maps to check (map, kind, item) as TSV here")
+    ap.add_argument("--review-dir", help="write the review of the maps (cards, crops, evidence.json, the log of the "
+                    "map editor) in this folder; see review.py")
     ap.add_argument("--summary", help="write a Markdown summary for the pull request here")
     a = ap.parse_args()
     repo = os.path.abspath(a.repo)
@@ -235,9 +238,18 @@ def main():
         known = [None, None]  # no tables of the model: references are not checked
     found = check_maps.problems({os.path.basename(m): open(m, "rb").read() for m in maps}, original, *known, rows)
     check_text, check_rows = check_maps.render(found, len(maps), a.link_base, dirs, moved=len(check_maps.relocated(rows)))
+    if a.review_dir:
+        check_text = ("### Maps to check\n\nThe maps that need a person are in the comment \"Maps to check\" of this pull "
+                      "request: one card per cause, with crops of the maps before and after and a proposed decision.")
     if a.check_report:
         with open(a.check_report, "w", encoding="utf-8") as fh:
             fh.write("map\tkind\titem\n" + "".join("\t".join(r) + "\n" for r in check_rows))
+    if a.review_dir:
+        cards, crop_files = review.build({os.path.basename(m): open(m, "rb").read() for m in maps}, original, dirs, rows,
+                                         *known, old_yml, new_yml)
+        raw = re.sub(r"^https://github\.com/([^/]+/[^/]+)/blob/", r"https://raw.githubusercontent.com/\1/", a.link_base or "")
+        review.write(cards, crop_files, a.review_dir, len(maps), raw or None, dirs)
+        shutil.copyfile(os.path.join(edited, "changes.tsv"), os.path.join(a.review_dir, "changes.tsv"))
     lines += [f"Maps of **{a.model} {version}**, fitted from the maps of {current} with `maps/update_maps.py` of "
               f"[MetabolicAtlas/data-generation](https://github.com/MetabolicAtlas/data-generation), as SVG, SBGN-ML 0.3 "
               f"and Escher (JSON): {len(exported['subsystem'][1])} subsystem maps and "
