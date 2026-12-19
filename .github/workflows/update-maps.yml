@@ -108,7 +108,7 @@ jobs:
           set +e
           python -u ../data-generation/maps/update_maps.py --model "$MODEL" --repo . --version "$VERSION" $FORCE \
             --link-base "https://github.com/$GITHUB_REPOSITORY/blob/$BRANCH" \
-            --work-dir ../work --summary ../summary.md --check-report ../map-check.tsv 2>&1 | tee ../update.log
+            --work-dir ../work --summary ../summary.md --check-report ../map-check.tsv --review-dir ../review 2>&1 | tee ../update.log
           status=${PIPESTATUS[0]}
           set -e
           echo "status=$status" >> "$GITHUB_OUTPUT"
@@ -149,6 +149,19 @@ jobs:
             fi
           fi
 
+      - name: Publish the review of the maps
+        if: steps.update.outputs.status == '0' || steps.update.outputs.status == '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.target.outputs.branch }}
+        run: |
+          number=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ] && [ -d review ]; then
+            data-generation/maps/publish_review.sh review "$BRANCH" "$number" data-generation
+          else
+            echo "No pull request or no review folder; the review is not published."
+          fi
+
       - name: Keep the reports
         if: always() && steps.target.outputs.version != ''
         uses: actions/upload-artifact@v4
@@ -159,6 +172,8 @@ jobs:
             summary.md
             map-check.tsv
             work/edited/changes.tsv
+            review/evidence.json
+            review/review.md
           if-no-files-found: ignore
 
       - name: Fail when some maps could not be fitted

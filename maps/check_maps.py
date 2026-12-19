@@ -6,7 +6,8 @@ A map is listed only for a problem that a person has to deal with. Each kind of 
 - pathway broken: a reaction that the model removed joined two metabolites on the map, and no other route of
   reactions joins them any more (found by the map editor, update_maps.py passes its log);
 - new island: reactions that are not connected to the rest of the map and were not an island in the previous map
-  (a map of a subsystem or compartment can have islands on purpose; only new ones are listed);
+  (a map of a subsystem or compartment can have islands on purpose; only new ones are listed; reactions that only
+  a relocated reaction joined to the rest of the previous map do not count as new);
 - metabolite missing: a drawn reaction lacks one of its main metabolites (map editor log);
 - invalid reference: a reaction or gene on the map is not in the model.
 
@@ -38,11 +39,12 @@ WHAT = {
 ORDER = list(WHAT)
 
 
-def drawing_graph(svg):
+def drawing_graph(svg, skip=()):
     """(reactions, components, ids): the reactions drawn, the sets of reactions that are joined through main
-    metabolite nodes (ellipses), and every reaction and gene id that the map names."""
+    metabolite nodes (ellipses), and every reaction and gene id that the map names. Reactions in `skip` are left out
+    of the graph."""
     root = etree.fromstring(svg)
-    reactions = {g.get("id") for g in root.iter(SVG + "g") if g.get("class") == "rea" and g.get("id")}
+    reactions = {g.get("id") for g in root.iter(SVG + "g") if g.get("class") == "rea" and g.get("id")} - set(skip)
     parent = {r: r for r in reactions}
 
     def find(k):
@@ -66,16 +68,19 @@ def drawing_graph(svg):
 
 
 def islands(components):
-    """The components other than the largest."""
-    comps = sorted(components, key=len, reverse=True)
+    """The components other than the largest; components of the same size are ordered by their lowest reaction id, so
+    that the result does not depend on the order of the input."""
+    comps = sorted(components, key=lambda c: (-len(c), sorted(c)))
     return comps[1:]
 
 
-def new_islands(old_svg, new_svg):
-    """Islands of the new map none of whose reactions was in an island of the old map, largest first."""
-    old = set().union(*islands(drawing_graph(old_svg)[1])) if old_svg else set()
+def new_islands(old_svg, new_svg, moved=()):
+    """Islands of the new map none of whose reactions was in an island of the old map, largest first. `moved` are
+    removed reactions that the model placed in another compartment: reactions that only they joined to the rest of
+    the old map were isolated there already."""
+    old = set().union(*islands(drawing_graph(old_svg, moved)[1])) if old_svg else set()
     found = [i for i in islands(drawing_graph(new_svg)[1]) if not (i & old)]
-    return sorted(found, key=len, reverse=True)
+    return sorted(found, key=lambda c: (-len(c), sorted(c)))
 
 
 def invalid_references(svg, reactions, genes):
@@ -94,13 +99,14 @@ def problems(maps, old_maps, reactions, genes, log_rows):
     """The problems to check, as dicts (map, kind, items): `maps` and `old_maps` map file names to SVG bytes; log_rows
     are the rows of the map editor's log (map, 'review', item, ...)."""
     out = []
+    moved = relocated(log_rows)
     for name, svg in sorted(maps.items()):
         if b"data-transport=" in svg[:3000]:
             continue  # written whole from the model
         bad = invalid_references(svg, reactions, genes) if reactions is not None and genes is not None else []
         if bad:
             out.append({"map": name, "kind": "invalid reference", "items": bad})
-        isl = new_islands(old_maps.get(name), svg)
+        isl = new_islands(old_maps.get(name), svg, moved)
         if isl:
             out.append({"map": name, "kind": "new island",
                         "items": [f"{len(i)} reaction(s): " + ", ".join(sorted(i)[:6]) for i in isl]})

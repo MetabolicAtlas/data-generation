@@ -2,10 +2,12 @@
 # that need a person as one comment on the pull request, updated at every push.
 #
 # A reusable workflow: the maps repository calls it on pull requests (see the check-maps.yml of Human-maps). It runs
-# maps/check_maps.py against the tables of the model release that the README names, and compares the maps with those
-# of the base branch to find new islands. The check only reports: the workflow succeeds whatever it finds. The calling
-# workflow needs the permissions contents: read and pull-requests: write. For a pull request from a fork the token
-# cannot write the comment, and the report is added to the log of the run instead.
+# maps/review.py: one card per cause with crops of the maps before and after, a proposed decision and the evidence
+# (evidence.json). The cards, crops and the log of the map editor of the update are kept on the branch
+# maps-review/<branch of the pull request>, which is replaced at every run and deleted when the pull request is closed.
+# The log comes from that branch, where the workflow that updates the maps put it. The check only reports: the workflow
+# succeeds whatever it finds. The calling workflow needs the permissions contents: write and pull-requests: write. For a
+# pull request from a fork the token cannot write, and a text report (maps/check_maps.py) is added to the log instead.
 
 name: Check maps
 
@@ -27,18 +29,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Delete the review branch of a closed pull request
+        if: github.event.action == 'closed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event.pull_request.head.repo.full_name }}" = "$GITHUB_REPOSITORY" ]; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/maps-review/${{ github.event.pull_request.head.ref }}" || true
+          fi
+
       - name: Check out the maps of the pull request
+        if: github.event.action != 'closed'
         uses: actions/checkout@v4
         with:
           path: maps-repo
 
       - name: Check out the maps of the base branch
+        if: github.event.action != 'closed'
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: maps-base
 
       - name: Check out data-generation (the map tools)
+        if: github.event.action != 'closed'
         uses: actions/checkout@v4
         with:
           repository: MetabolicAtlas/data-generation
@@ -46,39 +60,48 @@ jobs:
           path: data-generation
 
       - name: Set up Python
+        if: github.event.action != 'closed'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install the packages
+        if: github.event.action != 'closed'
         run: pip install pyyaml lxml PyGithub packaging
 
-      - name: Check the maps
+      - name: Build the review
+        if: github.event.action != 'closed'
         env:
           GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          python data-generation/maps/check_maps.py --model "${{ inputs.model }}" --repo maps-repo --base maps-base \
-            --link-base "https://github.com/${{ github.event.pull_request.head.repo.full_name }}/blob/${{ github.event.pull_request.head.sha }}" \
-            --out map-check.tsv --comment comment.md > report.md
-          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          curl -sfL -o changes.tsv "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/maps-review/$HEAD_REF/changes.tsv" || rm -f changes.tsv
+          args=()
+          if [ -f changes.tsv ]; then args=(--log changes.tsv); fi
+          python data-generation/maps/review.py build --model "${{ inputs.model }}" --repo maps-repo --base maps-base \
+            "${args[@]}" --raw-maps "https://raw.githubusercontent.com/$HEAD_REPO/$HEAD_SHA" --out review
 
-      - name: Post or update the comment
-        if: github.event.pull_request.head.repo.full_name == github.repository
+      - name: Publish the review and post or update the comment
+        if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate \
-            --jq '[.[] | select(.body | startswith("<!-- maps-check -->"))] | first | .id // empty')
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" -F body=@comment.md
-          else
-            gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file comment.md
-          fi
+          data-generation/maps/publish_review.sh review "${{ github.event.pull_request.head.ref }}" \
+            "${{ github.event.pull_request.number }}" data-generation
+
+      - name: Report in the log (pull request from a fork)
+        if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          python data-generation/maps/check_maps.py --model "${{ inputs.model }}" --repo maps-repo --base maps-base >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the report
+        if: github.event.action != 'closed'
         uses: actions/upload-artifact@v4
         with:
-          name: map-check
+          name: map-review
           path: |
-            map-check.tsv
-            comment.md
+            review/evidence.json
+            review/review.md
+          if-no-files-found: ignore

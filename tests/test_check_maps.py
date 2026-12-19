@@ -38,6 +38,17 @@ class Islands(unittest.TestCase):
     def test_without_a_previous_map_every_island_is_new(self):
         self.assertEqual(check_maps.new_islands(None, svg(MAIN_12, MAIN_3)), [{"MAR3"}])
 
+    def test_components_of_the_same_size_are_ordered_by_reaction_id(self):
+        a, b = {"MAR1", "MAR2"}, {"MAR3", "MAR4"}
+        self.assertEqual(check_maps.islands([a, b]), [b])
+        self.assertEqual(check_maps.islands([b, a]), [b])
+
+    def test_an_island_that_only_a_relocated_reaction_joined_is_not_new(self):
+        old = svg(MAIN_12, MAIN_23, MAIN_3)  # MAR2 joins MAR1 to MAR3
+        new = svg(MAIN_12, MAIN_3, reactions=("MAR1", "MAR3"))
+        self.assertEqual(len(check_maps.new_islands(old, new)), 1)
+        self.assertEqual(check_maps.new_islands(old, new, moved=["MAR2"]), [])
+
 
 class References(unittest.TestCase):
     def test_reactions_and_genes_not_in_the_model_are_listed(self):
