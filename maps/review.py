@@ -91,8 +91,61 @@ def crops_for(card_id, tag, name, old_maps, maps, points, highlight, highlight_n
     return box, out
 
 
-def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=None):
-    """The cards, as dicts, and their crops as {file: svg}."""
+def read_decisions(repo):
+    """The decisions in review/decisions.yml of a maps repository: a list of {key, decision, model, note}, where key is
+    the key of a card (evidence.json), as {key: entry}."""
+    path = os.path.join(repo, "review", "decisions.yml")
+    if not os.path.exists(path):
+        return {}
+    import yaml
+    with open(path, encoding="utf-8") as fh:
+        return {d["key"]: d for d in (yaml.safe_load(fh) or []) if isinstance(d, dict) and d.get("key")}
+
+
+def gene_boxes(svg):
+    """{reaction: genes} of the gene boxes drawn on a map."""
+    out = collections.defaultdict(set)
+    for g in load(svg).iter(mapcrop.SVG + "g"):
+        cls = (g.get("class") or "").split()
+        if cls[:1] == ["enz"]:
+            genes = {c for c in cls[1:] if c.startswith("ENSG")}
+            for r in (c for c in cls[1:] if c.startswith("MAR")):
+                out[r] |= genes
+    return out
+
+
+def silent_changes(maps, old_maps, new_yml=None, growth=1.15):
+    """Changes that no card lists: reactions that lost all their gene boxes although the model gives them genes, and maps
+    whose area grew by more than 15%. Transport maps are written whole from the model and skipped."""
+    lost = {}
+    grown = {}
+    for name, svg in sorted(maps.items()):
+        if name not in old_maps or b"data-transport=" in svg[:3000]:
+            continue
+        old_b, new_b = gene_boxes(old_maps[name]), gene_boxes(svg)
+        drawn = check_maps.drawing_graph(svg)[0]
+        ids = sorted(r for r in old_b if old_b[r] and r in drawn and not new_b.get(r))
+        if ids:
+            lost[name] = ids
+        a, b = size_of(old_maps[name]), size_of(svg)
+        if a and b / a > growth:
+            grown[name] = round((b / a - 1) * 100)
+    if new_yml and lost:
+        e = entries(new_yml, {r for v in lost.values() for r in v})
+        lost = {n: [r for r in v if gene_set(e.get(r, {}).get("genes"))] for n, v in lost.items()}
+        lost = {n: v for n, v in lost.items() if v}
+    return {"gene_boxes_lost": lost, "area_grown_percent": grown}
+
+
+def size_of(svg):
+    w, h = mapcrop.size(load(svg))
+    return w * h
+
+
+def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=None, decisions=None, version=None,
+          notes=None):
+    """The cards, as dicts, and their crops as {file: svg}. `decisions` (read_decisions) marks the cards that a person
+    decided for `version`; `notes`, a dict, receives the changes that no card lists (silent_changes)."""
     found = check_maps.problems(maps, old_maps, reactions, genes, rows)
     moved = check_maps.relocated(rows)
     files, cards = {}, []
@@ -116,7 +169,7 @@ def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=No
     def add(kind, title, proposal, why, maps_, reactions_, log, old=None, new=None, crops=None, key=""):
         cards.append({"kind": kind, "title": title, "proposal": proposal, "why": why, "maps": sorted(set(maps_)),
                       "reactions": reactions_, "log": log, "old_model": old or {}, "new_model": new or {},
-                      "crops": crops or [], "_key": key or title})
+                      "crops": crops or [], "key": f"{kind}:{key or title}"})
 
     for (kind, rid), d in sorted(by_rid.items()):
         r0 = d["rows"][0]
@@ -184,7 +237,7 @@ def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=No
             add("invalid reference", f"{len(f['items'])} references on {name}", "decide",
                 "The map names reactions or genes that are not in the model: " + ", ".join(f["items"][:10]),
                 [name], f["items"], [], key=name)
-    cards.sort(key=lambda c: (KINDS.index(c["kind"]), c["_key"]))
+    cards.sort(key=lambda c: (KINDS.index(c["kind"]), c["key"]))
     for i, c in enumerate(cards, 1):
         c["id"] = f"C{i:02d}"
         for cc in c["crops"]:
@@ -194,7 +247,11 @@ def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=No
                 files[fname] = svg
                 labelled.append({"label": label, "file": fname})
             cc["files"] = labelled
-        del c["_key"]
+        d = (decisions or {}).get(c["key"])
+        if d and (not d.get("model") or d.get("model") == version):
+            c["decision"] = {"decision": d.get("decision"), "note": d.get("note", "")}
+    if notes is not None:
+        notes.update(silent_changes(maps, old_maps, new_yml))
     return cards, files
 
 
@@ -212,11 +269,13 @@ def card_md(c, img, raw_maps, dirs):
     return "\n".join(lines)
 
 
-def comment(cards, total, img, raw_maps, dirs, review_link, evidence_link, limit=60000):
+def comment(cards, total, img, raw_maps, dirs, review_link, evidence_link, limit=60000, notes=None):
     """The text of the pull request comment: a summary, then one section per card that needs a look."""
+    decided = [c for c in cards if c.get("decision")]
+    cards = [c for c in cards if not c.get("decision")]
     n = collections.Counter((c["kind"], c["proposal"]) for c in cards)
     lines = [check_maps.MARKER, "### Maps to check", ""]
-    if not cards:
+    if not cards and not decided:
         return "\n".join(lines + [f"None of the {total} maps needs a check."])
     nmaps = len({m for c in cards for m in c["maps"] if c["proposal"] != "accept"})
     lines += [f"{len(cards)} cards; {nmaps} of {total} maps have a card that is not proposed as accept. "
@@ -237,20 +296,37 @@ def comment(cards, total, img, raw_maps, dirs, review_link, evidence_link, limit
             body = card_md(c, img, raw_maps, dirs)
             lines += [f"<details><summary>{c['id']} {c['title']} ({c['proposal']})</summary>", "", body, "", "</details>", ""]
         lines.append("")
+    if decided:
+        lines += [f"<details><summary>Decided ({len(decided)})</summary>", "", "| Card | Decision | Note |", "|---|---|---|"]
+        lines += [f"| {c['id']} {c['title']} | {c['decision']['decision']} | {c['decision']['note']} |" for c in decided]
+        lines += ["", "</details>", ""]
+    lost = (notes or {}).get("gene_boxes_lost") or {}
+    grown = (notes or {}).get("area_grown_percent") or {}
+    if lost or grown:
+        lines += ["<details><summary>Changes that no card lists</summary>", ""]
+        if lost:
+            lines += [f"Reactions that lost all their gene boxes although the model gives them genes: "
+                      f"{sum(len(v) for v in lost.values())} on {len(lost)} maps (all in `evidence.json`).", "",
+                      "| Map | Reactions | First |", "|---|---|---|"]
+            lines += [f"| {m} | {len(v)} | {', '.join(v[:5])} |" for m, v in sorted(lost.items(), key=lambda x: -len(x[1]))[:15]]
+            lines.append("")
+        if grown:
+            lines += ["Maps whose area grew by more than 15%: " + ", ".join(f"{m} (+{p}%)" for m, p in sorted(grown.items(), key=lambda x: -x[1])), ""]
+        lines += ["</details>", ""]
     text = "\n".join(lines)
     if len(text) > limit:
         text = text[:limit].rsplit("\n", 1)[0] + f"\n\nThe comment is cut here; the rest is on the [full review page]({review_link})."
     return text
 
 
-def write(cards, files, out_dir, total, raw_maps=None, dirs=None):
+def write(cards, files, out_dir, total, raw_maps=None, dirs=None, notes=None):
     """evidence.json, review.md and crops/ in out_dir."""
     os.makedirs(os.path.join(out_dir, "crops"), exist_ok=True)
     for name, svg in files.items():
         with open(os.path.join(out_dir, "crops", name), "w", encoding="utf-8") as fh:
             fh.write(svg)
     with open(os.path.join(out_dir, "evidence.json"), "w", encoding="utf-8") as fh:
-        json.dump({"maps_total": total, "raw_maps": raw_maps, "dirs": dirs or {}, "cards": cards}, fh, indent=1)
+        json.dump({"maps_total": total, "raw_maps": raw_maps, "dirs": dirs or {}, "notes": notes or {}, "cards": cards}, fh, indent=1)
     body = ["# Maps to check", "", f"{len(cards)} cards for {total} maps. A card id names the item; the evidence for each "
             "card (log rows of the map editor, model entries before and after) is in `evidence.json`.", ""]
     body += [card_md(c, lambda f: "crops/" + f, raw_maps, dirs or {}) + "\n" for c in cards]
@@ -287,8 +363,9 @@ def build_main(a):
             rows = [line.rstrip("\n").split("\t") for line in fh][1:]
     model_dir = os.path.dirname(new_yml)
     known = [check_maps.read_ids(os.path.join(model_dir, t)) for t in ("reactions.tsv", "genes.tsv")]
-    cards, files = build(maps, old_maps, dirs, rows, *known, old_yml, new_yml)
-    write(cards, files, a.out, len(maps), a.raw_maps, dirs)
+    notes = {}
+    cards, files = build(maps, old_maps, dirs, rows, *known, old_yml, new_yml, read_decisions(a.repo), version, notes)
+    write(cards, files, a.out, len(maps), a.raw_maps, dirs, notes)
     if a.log and os.path.exists(a.log):
         shutil.copyfile(a.log, os.path.join(a.out, "changes.tsv"))
 
@@ -318,7 +395,7 @@ def main():
     with open(os.path.join(a.review_dir, "evidence.json"), encoding="utf-8") as fh:
         ev = json.load(fh)
     text = comment(ev["cards"], ev["maps_total"], lambda f: f"{a.base_url}/crops/{f}", ev.get("raw_maps"), ev["dirs"],
-                   a.review_link, a.evidence_link)
+                   a.review_link, a.evidence_link, notes=ev.get("notes"))
     with open(a.out, "w", encoding="utf-8") as fh:
         fh.write(text + "\n")
 

@@ -88,5 +88,41 @@ class Cards(unittest.TestCase):
         self.assertIn("None of the 3 maps", review.comment([], 3, lambda f: f, "raw", {}, "r", "e"))
 
 
+def enz(rid, *genes):
+    return f'<g class="enz {" ".join(genes)} {rid}"><path class="shape" d="M0 0h60v30H0z" transform="matrix(1,0,0,1,100,100)"/></g>'.encode().decode()
+
+
+class Silent(unittest.TestCase):
+    def test_a_reaction_that_lost_its_gene_boxes_is_listed_when_the_model_gives_it_genes(self):
+        old = {"m.svg": svg(enz("MAR1", "ENSG00000000001"))}
+        new = {"m.svg": svg()}
+        with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as fh:
+            fh.write(YML)
+        found = review.silent_changes(new, old, fh.name)
+        os.unlink(fh.name)
+        self.assertEqual(found["gene_boxes_lost"], {"m.svg": ["MAR1"]})
+        self.assertEqual(review.silent_changes(new, old)["gene_boxes_lost"], {"m.svg": ["MAR1"]})
+
+    def test_a_map_that_grew_is_listed(self):
+        big = svg().replace(b'width="2000"', b'width="3000"')
+        self.assertEqual(review.silent_changes({"m.svg": big}, {"m.svg": svg()})["area_grown_percent"], {"m.svg": 50})
+
+
+class Decisions(unittest.TestCase):
+    def test_a_decided_card_moves_to_the_decided_list(self):
+        old, new = {"m.svg": svg()}, {"m.svg": svg(reactions=("MAR2",))}
+        rows = [["m.svg", "review", "connection not restored (no path in the model)", "MAR5", "x -> y", "removed one"]]
+        cards, _ = review.build(new, old, {"m.svg": "compartment"}, rows, None, None)
+        self.assertEqual(cards[0]["key"], "removed:MAR5")
+        decided = {"removed:MAR5": {"key": "removed:MAR5", "decision": "accept", "model": "2.2.0", "note": "duplicate"}}
+        cards, _ = review.build(new, old, {"m.svg": "compartment"}, rows, None, None, decisions=decided, version="2.2.0")
+        self.assertEqual(cards[0]["decision"]["decision"], "accept")
+        text = review.comment(cards, 1, lambda f: f, "raw", {}, "r", "e")
+        self.assertIn("Decided (1)", text)
+        self.assertNotIn("<details><summary>C01", text)
+        cards, _ = review.build(new, old, {"m.svg": "compartment"}, rows, None, None, decisions=decided, version="2.3.0")
+        self.assertNotIn("decision", cards[0])
+
+
 if __name__ == "__main__":
     unittest.main()

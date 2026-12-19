@@ -245,10 +245,11 @@ def main():
         with open(a.check_report, "w", encoding="utf-8") as fh:
             fh.write("map\tkind\titem\n" + "".join("\t".join(r) + "\n" for r in check_rows))
     if a.review_dir:
+        notes = {}
         cards, crop_files = map_review.build({os.path.basename(m): open(m, "rb").read() for m in maps}, original, dirs, rows,
-                                         *known, old_yml, new_yml)
+                                             *known, old_yml, new_yml, map_review.read_decisions(repo), version, notes)
         raw = re.sub(r"^https://github\.com/([^/]+/[^/]+)/blob/", r"https://raw.githubusercontent.com/\1/", a.link_base or "")
-        map_review.write(cards, crop_files, a.review_dir, len(maps), raw or None, dirs)
+        map_review.write(cards, crop_files, a.review_dir, len(maps), raw or None, dirs, notes)
         shutil.copyfile(os.path.join(edited, "changes.tsv"), os.path.join(a.review_dir, "changes.tsv"))
     lines += [f"Maps of **{a.model} {version}**, fitted from the maps of {current} with `maps/update_maps.py` of "
               f"[MetabolicAtlas/data-generation](https://github.com/MetabolicAtlas/data-generation), as SVG, SBGN-ML 0.3 "
