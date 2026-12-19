@@ -68,8 +68,9 @@ def drawing_graph(svg, skip=()):
 
 
 def islands(components):
-    """The components other than the largest."""
-    comps = sorted(components, key=len, reverse=True)
+    """The components other than the largest; components of the same size are ordered by their lowest reaction id, so
+    that the result does not depend on the order of the input."""
+    comps = sorted(components, key=lambda c: (-len(c), sorted(c)))
     return comps[1:]
 
 
@@ -79,7 +80,7 @@ def new_islands(old_svg, new_svg, moved=()):
     the old map were isolated there already."""
     old = set().union(*islands(drawing_graph(old_svg, moved)[1])) if old_svg else set()
     found = [i for i in islands(drawing_graph(new_svg)[1]) if not (i & old)]
-    return sorted(found, key=len, reverse=True)
+    return sorted(found, key=lambda c: (-len(c), sorted(c)))
 
 
 def invalid_references(svg, reactions, genes):
