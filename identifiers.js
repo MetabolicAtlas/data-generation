@@ -209,14 +209,6 @@ const crossReferencesDict = {
     reactionSuffix: "",
     geneSuffix: "",
   },
-  ncbigene: {
-    headers: ["geneEntrezID"],
-    db: "NCBI Protein",
-    dbPrefix: "ncbiprotein",
-    compoundSuffix: "",
-    reactionSuffix: "",
-    geneSuffix: "",
-  },
   uniprot: {
     headers: ["geneUniProtID", "uniprot"],
     db: "UniProtKB",
