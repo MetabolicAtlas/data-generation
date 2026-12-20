@@ -479,8 +479,9 @@ class Drawer:
         self.space.add((rpos[0] - 32, rpos[1] - 32, rpos[0] + 32, rpos[1] + 32))
         self.place_genes(rid, rpos, genes_side)
 
-    def place_genes(self, rid, rpos, side):
-        """Gene boxes of rid in a stack beside the reaction (side: unit vector), with an edge to it."""
+    def place_genes(self, rid, rpos, side, around=False):
+        """Gene boxes of rid in a stack beside the reaction (side: unit vector), with an edge to it. With `around`, the
+        sides at right angles to `side` are tried too."""
         genes = sorted(self.model.rxns[rid]["genes"])
         old = [n for n in self.mp.nodes("enz") if rid in self.mp.classes(n)]
         for n in old:
@@ -494,7 +495,8 @@ class Drawer:
         w, h = 60 * cols, 30 * rows
         best = None
         along = normal(side)
-        for sd in (side, (-side[0], -side[1])):
+        sides = [side, (-side[0], -side[1])] + ([along, (-along[0], -along[1])] if around else [])
+        for sd in sides:
             for dist in (55, 80, 110, 150, 200):
                 for shift in (0, 60, -60, 120, -120):
                     c = add(add(rpos, sd, dist + (h / 2 if abs(sd[1]) > 0.7 else w / 2)), along, shift)

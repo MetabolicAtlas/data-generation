@@ -21,7 +21,6 @@ written but a map or the transport maps could not be fitted. Used by the update-
 """
 
 import argparse
-import collections
 import glob
 import os
 import re
@@ -110,7 +109,7 @@ def main():
     ap.add_argument("--kegg-dir", help="KGML cache made by maps/kegg_fetch.py: added reactions that a KEGG map of "
                                        "their subsystem shows keep KEGG's arrangement")
     ap.add_argument("--link-base", help="URL of the maps on the branch of the pull request (without a trailing slash); "
-                    "the summary links the maps with a changed drawing to it")
+                    "the review links its figures to it")
     ap.add_argument("--check-report", help="write the items of the maps to check (map, kind, item) as TSV here")
     ap.add_argument("--review-dir", help="write the review of the maps (cards, crops, evidence.json, the log of the "
                     "map editor) in this folder; see review.py")
@@ -189,9 +188,6 @@ def main():
     errors = sorted({r[0] for r in rows if len(r) > 1 and r[1] == "error"})
     if errors:
         problems.append(f"{len(errors)} maps were left unchanged after an error: {', '.join(errors)}")
-    changes = collections.Counter((r[1], r[2]) for r in rows
-                                  if len(r) > 2 and r[1] not in ("review", "error") and r[2] != "connection passes")
-    review = collections.Counter(r[2] for r in rows if len(r) > 2 and r[1] == "review")
 
     # export the listed maps; the repository is changed only after every export has succeeded
     if not os.path.exists(os.path.join(HERE, "schema", "SBGN.xsd")):
@@ -256,29 +252,9 @@ def main():
               f"and Escher (JSON): {len(exported['subsystem'][1])} subsystem maps and "
               f"{len(exported['compartment'][1])} compartment maps. {len(redrawn)} maps have a changed drawing; the other "
               f"{len(maps) - len(redrawn)} only carry the new release number in their files.", "", check_text, ""]
-    redrawn_rows = [(kind, f) for kind, (_, files) in exported.items() for f in files if f in redrawn]
-    if redrawn_rows:
-        lines += [f"<details><summary>Maps with a changed drawing ({len(redrawn_rows)})</summary>", "",
-                  "| map | kind |", "|---|---|"]
-        for kind, f in redrawn_rows:
-            link = f"[{f}]({a.link_base}/{kind}/svg/{f})" if a.link_base else f
-            lines.append(f"| {link} | {kind} |")
-        lines += ["", "</details>", ""]
     described = maplists.describe(report)
     if described:
         lines += ["Changes to the lists of maps:", ""] + described + [""]
-    lines += ["<details><summary>What the map editor did, by rule</summary>", "",
-              "The rules are in [maps/RULES.md](https://github.com/MetabolicAtlas/data-generation/blob/main/maps/RULES.md). "
-              "The counts are single edits; a reaction drawn on several maps is counted once for each drawing.", ""]
-    if changes:
-        lines += ["| rule | change | count |", "|---|---|---|"]
-        lines += [f"| {k[0]} | {k[1]} | {n} |" for k, n in sorted(
-            changes.items(), key=lambda x: (x[0][0][0], int(x[0][0][1:]) if x[0][0][1:].isdigit() else 0)) if k[0] != "R11"]
-    if review:
-        lines += ["", "Items the editor could not settle (limits of the editor; the ones that need a decision are listed "
-                  "above):", "", "| item | count |", "|---|---|"]
-        lines += [f"| {k} | {n} |" for k, n in review.most_common()]
-    lines += ["", "</details>"]
     summary = "\n".join(lines)[:60000] + "\n"  # GitHub refuses a description over 65536 characters
     print(summary)
     if a.summary:
