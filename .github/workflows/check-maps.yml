@@ -40,20 +40,20 @@ jobs:
 
       - name: Check out the maps of the pull request
         if: github.event.action != 'closed'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: maps-repo
 
       - name: Check out the maps of the base branch
         if: github.event.action != 'closed'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: maps-base
 
       - name: Check out data-generation (the map tools)
         if: github.event.action != 'closed'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: MetabolicAtlas/data-generation
           ref: ${{ inputs.data_generation_ref }}
@@ -61,7 +61,7 @@ jobs:
 
       - name: Set up Python
         if: github.event.action != 'closed'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -98,7 +98,7 @@ jobs:
 
       - name: Keep the report
         if: github.event.action != 'closed'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: map-review
           path: |
