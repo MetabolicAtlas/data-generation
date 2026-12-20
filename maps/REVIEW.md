@@ -4,7 +4,7 @@ After an update, the pull request of the maps repository has a comment "Maps to 
 
 ## Cards
 
-The cards are in the order in which a check is most likely to find something. Connectivity is last and collapsed: a pathway is connected in the stoichiometric model, not on the drawing, so a changed drawing does not show a model problem.
+Four kinds of card are shown, in the order in which a check is most likely to find something. Relocated, island and removed cards are not shown: connectivity of a pathway follows from the stoichiometric model, not from the drawing, and a relocated reaction follows the model. Their cards stay in `evidence.json`, without crops.
 
 | Kind | Cause | Proposed |
 |---|---|---|
@@ -12,9 +12,6 @@ The cards are in the order in which a check is most likely to find something. Co
 | invalid reference | the map names a reaction or gene that is not in the model; references that were already invalid in the previous map are not listed | decide |
 | area changed | the area of a map grew or shrank by more than 15%; the crops show the whole map before and after | decide |
 | gene boxes missing | the model gives a reaction genes and the map draws none of them; one card per map | decide |
-| relocated | the model moved a removed reaction to another compartment; the map follows the model | accept when one counterpart with the same non-empty gene rule exists, otherwise check |
-| island | reactions are not connected to the rest of a map and were not isolated before; the card names the removed reactions that joined them, or says that the editor added them | decide |
-| removed | the model removed a reaction, and no route of reactions joins its substrate to its product on the map any more | decide |
 
 A card has an id (C01, ...), a key, the maps and reactions it concerns, a proposal with its reason, and crops of the map before and after (the reactions concerned are red).
 

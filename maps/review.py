@@ -27,10 +27,12 @@ from lxml import etree
 import check_maps
 import mapcrop
 
-# In the order in which a check is most likely to find something to decide. Connectivity (removed, island) is last: it
-# follows from the stoichiometric model, not from the drawing.
+# In the order in which a check is most likely to find something to decide. Connectivity (island, removed) follows from
+# the stoichiometric model, not from the drawing.
 KINDS = ["metabolite missing", "invalid reference", "area changed", "gene boxes missing", "relocated", "island", "removed"]
-CONNECTIVITY = ("island", "removed")
+# Only these kinds are shown in the comment and on the review page. The cards of the other kinds (relocated, island,
+# removed) stay in evidence.json without crops, for an investigation that starts from them.
+SHOWN = ("metabolite missing", "invalid reference", "area changed", "gene boxes missing")
 AREA_CHANGE = 0.15  # a map whose area grows or shrinks by more than this fraction gets a card
 LIMIT = 2  # crops per card; the card lists all maps
 
@@ -298,6 +300,7 @@ def card_md(c, img, raw_maps, dirs):
 
 def comment(cards, total, img, raw_maps, dirs, review_link, evidence_link, limit=60000, notes=None):
     """The text of the pull request comment: a summary, then one section per card that needs a look."""
+    cards = [c for c in cards if c["kind"] in SHOWN]
     decided = [c for c in cards if c.get("decision")]
     cards = [c for c in cards if not c.get("decision")]
     n = collections.Counter((c["kind"], c["proposal"]) for c in cards)
@@ -311,15 +314,10 @@ def comment(cards, total, img, raw_maps, dirs, review_link, evidence_link, limit
               "| Kind | Proposed | Cards |", "|---|---|---|"]
     lines += [f"| {k} | {p} | {v} |" for (k, p), v in sorted(n.items(), key=lambda x: (KINDS.index(x[0][0]), x[0][1]))]
     lines.append("")
-    present = [k for k in CONNECTIVITY if any(c["kind"] == k for c in cards)]
     for kind in KINDS:
         sel = [c for c in cards if c["kind"] == kind]
         if not sel:
             continue
-        if kind == present[0] if kind in CONNECTIVITY else False:
-            lines += [f"<details><summary>Connectivity of the drawing ({sum(1 for c in cards if c['kind'] in CONNECTIVITY)} cards, least important)</summary>", "",
-                      "Connectivity of a pathway follows from the stoichiometric model, not from how the map looks, so a change in "
-                      "these cards does not show a model problem.", ""]
         lines += [f"**{kind}**", ""]
         for c in sel:
             if c["proposal"] == "accept":
@@ -328,8 +326,6 @@ def comment(cards, total, img, raw_maps, dirs, review_link, evidence_link, limit
             body = card_md(c, img, raw_maps, dirs)
             lines += [f"<details><summary>{c['id']} {c['title']} ({c['proposal']})</summary>", "", body, "", "</details>", ""]
         lines.append("")
-        if kind in CONNECTIVITY and kind == present[-1]:
-            lines += ["</details>", ""]
     if decided:
         lines += [f"<details><summary>Decided ({len(decided)})</summary>", "", "| Card | Decision | Note |", "|---|---|---|"]
         lines += [f"| {c['id']} {c['title']} | {c['decision']['decision']} | {c['decision']['note']} |" for c in decided]
@@ -341,16 +337,20 @@ def comment(cards, total, img, raw_maps, dirs, review_link, evidence_link, limit
 
 
 def write(cards, files, out_dir, total, raw_maps=None, dirs=None, notes=None):
-    """evidence.json, review.md and crops/ in out_dir."""
+    """evidence.json, review.md and crops/ in out_dir. The cards of the kinds that are not shown have no crops."""
+    shown = [c for c in cards if c["kind"] in SHOWN]
+    stored = [c if c["kind"] in SHOWN else dict(c, crops=[]) for c in cards]
+    kept = {f["file"] for c in shown for cc in c["crops"] for f in cc["files"]}
     os.makedirs(os.path.join(out_dir, "crops"), exist_ok=True)
     for name, svg in files.items():
-        with open(os.path.join(out_dir, "crops", name), "w", encoding="utf-8") as fh:
-            fh.write(svg)
+        if name in kept:
+            with open(os.path.join(out_dir, "crops", name), "w", encoding="utf-8") as fh:
+                fh.write(svg)
     with open(os.path.join(out_dir, "evidence.json"), "w", encoding="utf-8") as fh:
-        json.dump({"maps_total": total, "raw_maps": raw_maps, "dirs": dirs or {}, "notes": notes or {}, "cards": cards}, fh, indent=1)
-    body = ["# Maps to check", "", f"{len(cards)} cards for {total} maps. A card id names the item; the evidence for each "
+        json.dump({"maps_total": total, "raw_maps": raw_maps, "dirs": dirs or {}, "notes": notes or {}, "cards": stored}, fh, indent=1)
+    body = ["# Maps to check", "", f"{len(shown)} cards for {total} maps. A card id names the item; the evidence for each "
             "card (log rows of the map editor, model entries before and after) is in `evidence.json`.", ""]
-    body += [card_md(c, lambda f: "crops/" + f, raw_maps, dirs or {}) + "\n" for c in cards]
+    body += [card_md(c, lambda f: "crops/" + f, raw_maps, dirs or {}) + "\n" for c in shown]
     with open(os.path.join(out_dir, "review.md"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(body))
 
