@@ -46,20 +46,20 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check out the maps repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: maps-repo
           fetch-depth: 0
 
       - name: Check out data-generation (the map tools)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: MetabolicAtlas/data-generation
           ref: ${{ inputs.data_generation_ref }}
           path: data-generation
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -164,7 +164,7 @@ jobs:
 
       - name: Keep the reports
         if: always() && steps.target.outputs.version != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: map-update-report
           path: |
