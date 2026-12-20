@@ -287,16 +287,11 @@ def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=No
     return cards, files
 
 
-def zoom(raw_maps, dirs, name, box):
-    """Link to the area of the whole map; the fragment selects the area in a browser."""
-    return f"{raw_maps}/{dirs.get(name, 'subsystem')}/svg/{name}#svgView(viewBox({box[0]},{box[1]},{box[2]},{box[3]}))"
-
-
 def card_md(c, img, raw_maps, dirs):
     lines = [f"#### {c['id']} {c['title']}", "", f"Proposed: **{c['proposal']}**. {c['why']}", "",
              f"Maps: {', '.join(f'`{m}`' for m in c['maps'])}"]
     for cc in c["crops"]:
-        lines += ["", f"`{cc['map']}`" + (f" ([open the area]({zoom(raw_maps, dirs, cc['map'], cc['box'])}))" if raw_maps else ""), ""]
+        lines += ["", f"`{cc['map']}`", ""]
         lines += [f"![{f['label']} {c['id']}]({img(f['file'])})" for f in cc["files"]]
     return "\n".join(lines)
 
