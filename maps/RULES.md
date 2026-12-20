@@ -10,7 +10,7 @@ Rules the map editor (`mapedit.py`, `layout.py`, `placement.py`, `connect.py`, `
 | R2 | A reaction replaced by one with the same stoichiometry (or the same main metabolites) gets the new id, unless that reaction is already drawn. A legacy reaction id that contains a current MAR id (left by the 2021 id conversion) gets that id | round 1; round 4 |
 | R3 | A reaction no longer in the model is removed with its edges, arrowheads and the nodes that served only it | round 1 |
 | R4 | A metabolite drawn on a reaction it is no longer part of (including ids no longer in the model) is detached; a side metabolite left without a reaction is removed | round 1 |
-| R5 | Gene boxes follow the reaction's gene rule; symbols follow genes.tsv | round 1 |
+| R5 | Gene boxes follow the reaction's gene rule; symbols follow genes.tsv. A reaction that lost a gene box gets boxes for the genes of its rule that are not drawn, in a stack beside it (any of four sides, the nearest free place) | round 1; Human-GEM 2.2.0 review: reactions lost all boxes when their rule was replaced |
 | R6 | `data-modelversion` is the model version | round 1 |
 | R7 | The background band is cut back wherever it no longer runs along an edge (within 25 px); fragments under 60 px left by the cut are dropped. Compartment maps have one band per subsystem; all are trimmed | round 1; round 4 feedback: "cut back" |
 | R8 | A gene stack that lost a gene is packed: the remaining boxes close the gaps, and the line to the reaction follows | round 3 feedback: "close" (Q4) |
