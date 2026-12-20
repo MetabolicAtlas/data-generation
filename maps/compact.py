@@ -139,8 +139,8 @@ def grow_box(dr, comp, blocks, draw, orient, pad=180, gap=200):
     inner = x1 - x0 - 300
     widest = max(b.bbox()[2] - b.bbox()[0] + 2 * pad for b in blocks)
     down, w_down, h_down = rows(blocks, max(inner, widest, squarish(blocks, pad)), pad, gap)
-    # to the right: rows as wide as needed to fit the box height, if possible
-    height = y1 - y0 - 300
+    # to the right: rows as wide as needed to fit the box height, if possible; the box may grow down to the canvas edge
+    height = max(y1 - y0 - 300, L.canvas(mp)[3] - 400 - y0)
     width = widest
     right, w_right, h_right = rows(blocks, width, pad, gap)
     while h_right > height and width < 20 * widest:
@@ -150,13 +150,18 @@ def grow_box(dr, comp, blocks, draw, orient, pad=180, gap=200):
     occ_free = lambda b: dr.space.free(b, 30)  # noqa: E731
     below = (x0, y1, x0 + max(w_down + 300, x1 - x0), y1 + h_down + 100)
     beside = (x1, y0, x1 + w_right + 150, y0 + max(h_right + 300, y1 - y0))
-    if occ_free(below) and below[2] <= cw - 100:
+    below_ok = occ_free(below) and below[2] <= cw - 100
+    beside_ok = occ_free(beside) and beside[3] <= ch - 100
+    # a direction that keeps the canvas as it is comes before one that makes it larger
+    if below_ok and below[3] > ch - MARGIN and beside_ok and beside[2] <= cw - MARGIN:
+        below_ok = False
+    if below_ok:
         how, layout, start = "down", down, (x0 + 150, y1 - 50)
         dx, dy = max(0.0, below[2] - x1), h_down + 100
         if below[3] > ch - MARGIN:
             set_canvas(mp, cw, below[3] + MARGIN)
         grow_rect(g, dx, dy)
-    elif occ_free(beside) and beside[3] <= ch - 100:
+    elif beside_ok:
         how, layout, start = "right", right, (x1 - 50, y0 + 250)
         dx, dy = w_right + 150, max(0.0, beside[3] - y1)
         if beside[2] > cw - MARGIN:

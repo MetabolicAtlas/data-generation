@@ -81,7 +81,8 @@ class Cards(unittest.TestCase):
         self.assertEqual(by["removed"]["proposal"], "decide")
         self.assertEqual(sorted(c["id"] for c in cards), ["C01", "C02"])
         text = review.comment(cards, 1, lambda f: f, "raw", {}, "review.md", "evidence.json")
-        self.assertIn("MAR5", text)
+        self.assertNotIn("MAR5", text)  # relocated and removed cards are not shown
+        self.assertIn("None of the 1 maps", text)
         json.dumps(cards)
 
     def test_no_cards_means_no_map_needs_a_check(self):
@@ -112,21 +113,22 @@ class Silent(unittest.TestCase):
     def test_the_kinds_are_ordered_by_how_likely_a_check_finds_something(self):
         self.assertEqual(review.KINDS[:2], ["metabolite missing", "invalid reference"])
         self.assertEqual(review.KINDS[-2:], ["island", "removed"])
+        self.assertNotIn("relocated", review.SHOWN)
 
 
 class Decisions(unittest.TestCase):
     def test_a_decided_card_moves_to_the_decided_list(self):
-        old, new = {"m.svg": svg()}, {"m.svg": svg(reactions=("MAR2",))}
-        rows = [["m.svg", "review", "connection not restored (no path in the model)", "MAR5", "x -> y", "removed one"]]
-        cards, _ = review.build(new, old, {"m.svg": "compartment"}, rows, None, None)
-        self.assertEqual(cards[0]["key"], "removed:MAR5")
-        decided = {"removed:MAR5": {"key": "removed:MAR5", "decision": "accept", "model": "2.2.0", "note": "duplicate"}}
-        cards, _ = review.build(new, old, {"m.svg": "compartment"}, rows, None, None, decisions=decided, version="2.2.0")
+        old, new = {"m.svg": svg(reactions=("MAR1",))}, {"m.svg": svg(reactions=("MAR1", "MAR2"))}
+        dirs = {"m.svg": "compartment"}
+        cards, _ = review.build(new, old, dirs, [], {"MAR1"}, set())
+        self.assertEqual(cards[0]["key"], "invalid reference:m.svg")
+        decided = {"invalid reference:m.svg": {"key": "invalid reference:m.svg", "decision": "accept", "model": "2.2.0", "note": "stub"}}
+        cards, _ = review.build(new, old, dirs, [], {"MAR1"}, set(), decisions=decided, version="2.2.0")
         self.assertEqual(cards[0]["decision"]["decision"], "accept")
         text = review.comment(cards, 1, lambda f: f, "raw", {}, "r", "e")
         self.assertIn("Decided (1)", text)
         self.assertNotIn("<details><summary>C01", text)
-        cards, _ = review.build(new, old, {"m.svg": "compartment"}, rows, None, None, decisions=decided, version="2.3.0")
+        cards, _ = review.build(new, old, dirs, [], {"MAR1"}, set(), decisions=decided, version="2.3.0")
         self.assertNotIn("decision", cards[0])
 
 
