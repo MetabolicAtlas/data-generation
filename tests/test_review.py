@@ -103,9 +103,15 @@ class Silent(unittest.TestCase):
         self.assertEqual(found["gene_boxes_lost"], {"m.svg": ["MAR1"]})
         self.assertEqual(review.silent_changes(new, old)["gene_boxes_lost"], {"m.svg": ["MAR1"]})
 
-    def test_a_map_that_grew_is_listed(self):
+    def test_a_map_that_grew_or_shrank_is_listed(self):
         big = svg().replace(b'width="2000"', b'width="3000"')
-        self.assertEqual(review.silent_changes({"m.svg": big}, {"m.svg": svg()})["area_grown_percent"], {"m.svg": 50})
+        self.assertEqual(review.silent_changes({"m.svg": big}, {"m.svg": svg()})["area_changed_percent"], {"m.svg": 50})
+        self.assertEqual(review.silent_changes({"m.svg": svg()}, {"m.svg": big})["area_changed_percent"], {"m.svg": -33})
+        self.assertEqual(review.silent_changes({"m.svg": svg()}, {"m.svg": svg()})["area_changed_percent"], {})
+
+    def test_the_kinds_are_ordered_by_how_likely_a_check_finds_something(self):
+        self.assertEqual(review.KINDS[:2], ["metabolite missing", "invalid reference"])
+        self.assertEqual(review.KINDS[-2:], ["island", "removed"])
 
 
 class Decisions(unittest.TestCase):
