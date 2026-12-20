@@ -649,7 +649,7 @@ def edit_map(path, model, out_path, review_path=None, scope=None, added_path=Non
     # R5 genes the rule gained: a reaction that lost a gene box gets boxes for all genes of its rule, in a stack beside it
     for rid in sorted({e[3] for e in log if e[0] == "R5" and e[1] == "gene detached from reaction"}):
         nodes = mp.reaction_nodes(rid)
-        if rid not in model.rxns or rid in dr.placed or len(nodes) != 1 or not model.rxns[rid]["genes"]:
+        if rid not in model.rxns or len(nodes) != 1 or not model.rxns[rid]["genes"]:
             continue
         shown = {mp.classes(n)[1] for n in mp.nodes("enz") if rid in mp.classes(n)}
         new = model.rxns[rid]["genes"] - shown
