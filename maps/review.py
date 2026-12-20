@@ -27,7 +27,11 @@ from lxml import etree
 import check_maps
 import mapcrop
 
-KINDS = ["removed", "island", "metabolite missing", "invalid reference", "relocated"]
+# In the order in which a check is most likely to find something to decide. Connectivity (removed, island) is last: it
+# follows from the stoichiometric model, not from the drawing.
+KINDS = ["metabolite missing", "invalid reference", "area changed", "gene boxes missing", "relocated", "island", "removed"]
+CONNECTIVITY = ("island", "removed")
+AREA_CHANGE = 0.15  # a map whose area grows or shrinks by more than this fraction gets a card
 LIMIT = 2  # crops per card; the card lists all maps
 
 
@@ -114,9 +118,9 @@ def gene_boxes(svg):
     return out
 
 
-def silent_changes(maps, old_maps, new_yml=None, growth=1.15):
-    """Changes that no card lists: reactions that lost all their gene boxes although the model gives them genes, and maps
-    whose area grew by more than 15%. Transport maps are written whole from the model and skipped."""
+def silent_changes(maps, old_maps, new_yml=None):
+    """Reactions that lost all their gene boxes although the model gives them genes, and the maps whose area changed by
+    more than AREA_CHANGE (percent, negative when it shrank). Transport maps are written whole from the model and skipped."""
     lost = {}
     grown = {}
     for name, svg in sorted(maps.items()):
@@ -128,18 +132,27 @@ def silent_changes(maps, old_maps, new_yml=None, growth=1.15):
         if ids:
             lost[name] = ids
         a, b = size_of(old_maps[name]), size_of(svg)
-        if a and b / a > growth:
+        if a and abs(b / a - 1) > AREA_CHANGE:
             grown[name] = round((b / a - 1) * 100)
     if new_yml and lost:
         e = entries(new_yml, {r for v in lost.values() for r in v})
         lost = {n: [r for r in v if gene_set(e.get(r, {}).get("genes"))] for n, v in lost.items()}
         lost = {n: v for n, v in lost.items() if v}
-    return {"gene_boxes_lost": lost, "area_grown_percent": grown}
+    return {"gene_boxes_lost": lost, "area_changed_percent": grown}
 
 
 def size_of(svg):
     w, h = mapcrop.size(load(svg))
     return w * h
+
+
+def area_crop(name, old_svg, new_svg):
+    """Before and after overviews of the whole map, each at its own canvas size."""
+    old_root, new_root = load(old_svg), load(new_svg)
+    (ow, oh), (nw, nh) = mapcrop.size(old_root), mapcrop.size(new_root)
+    return {"map": name, "box": (0, 0, round(nw), round(nh)),
+            "files": [("before", "@-area-before.svg", mapcrop.crop(old_root, (0, 0, ow, oh), out_width=1400)),
+                      ("after", "@-area-after.svg", mapcrop.crop(new_root, (0, 0, nw, nh), out_width=1400))]}
 
 
 def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=None, decisions=None, version=None,
@@ -176,7 +189,8 @@ def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=No
         maps_ = sorted(set(d["maps"]))
         if kind == "relocated":
             twins = re.findall(r"MAR\d+", r0[5].split("->", 1)[-1])
-            same = bool(old_e.get(rid)) and len(twins) == 1 and gene_set(old_e[rid]["genes"]) == gene_set(new_e.get(twins[0], {}).get("genes"))
+            same = (bool(old_e.get(rid)) and len(twins) == 1 and bool(gene_set(old_e[rid]["genes"]))
+                    and gene_set(old_e[rid]["genes"]) == gene_set(new_e.get(twins[0], {}).get("genes")))
             why = (f"The model moved {rid} to {', '.join(twins)}, which has the same metabolites in another compartment. ")
             if not old_e:
                 proposal = "check"; why += "The model entries were not available."
@@ -184,6 +198,8 @@ def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=No
                 proposal = "check"; why += "There are several counterparts; none is a safe default."
             elif same:
                 proposal = "accept"; why += "The gene rule is the same; the map follows the model."
+            elif old_e.get(rid) and not gene_set(old_e[rid]["genes"]):
+                proposal = "check"; why += "Neither reaction has genes, so nothing supports the match except the metabolites."
             else:
                 proposal = "check"; why += "The gene rule differs between the reaction and its counterpart."
             add("relocated", f"{rid} ({r0[5].split(' -> ')[0]})", proposal, why, maps_, [rid] + twins, d["rows"],
@@ -237,7 +253,23 @@ def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=No
             add("invalid reference", f"{len(f['items'])} references on {name}", "decide",
                 "The map names reactions or genes that are not in the model: " + ", ".join(f["items"][:10]),
                 [name], f["items"], [], key=name)
-    cards.sort(key=lambda c: (KINDS.index(c["kind"]), c["key"]))
+    silent = silent_changes(maps, old_maps, new_yml)
+    for name, pct in sorted(silent["area_changed_percent"].items()):
+        add("area changed", f"{name} {pct:+d}%", "decide",
+            f"The area of the map {'grew' if pct > 0 else 'shrank'} by {abs(pct)}%. The crops show the whole map before and after. Check that the added or removed part is intended.",
+            [name], [], [], crops=[area_crop(name, old_maps[name], maps[name])], key=name)
+    for name, ids in sorted(silent["gene_boxes_lost"].items()):
+        card_crops = []
+        pos = mapcrop.positions(load(maps[name]))
+        pts = [p for r in ids[:1] for p in pos.get(r, [])]
+        if pts:
+            box, cs = crops_for("@", "gen", name, old_maps, maps, pts, ids[:1], ids[:1])
+            card_crops.append({"map": name, "box": box, "files": cs})
+        add("gene boxes missing", f"{len(ids)} reactions on {name}", "decide",
+            "The model gives these reactions genes, and the map draws no gene box for them: " + ", ".join(ids[:10])
+            + (" ..." if len(ids) > 10 else "") + ". The editor removes boxes of genes that left a rule but does not draw boxes of genes that entered it.",
+            [name], ids, [], crops=card_crops, key=name)
+    cards.sort(key=lambda c: (KINDS.index(c["kind"]), c["proposal"] != "check" and c["kind"] == "relocated", c["key"]))
     for i, c in enumerate(cards, 1):
         c["id"] = f"C{i:02d}"
         for cc in c["crops"]:
@@ -251,7 +283,7 @@ def build(maps, old_maps, dirs, rows, reactions, genes, old_yml=None, new_yml=No
         if d and (not d.get("model") or d.get("model") == version):
             c["decision"] = {"decision": d.get("decision"), "note": d.get("note", "")}
     if notes is not None:
-        notes.update(silent_changes(maps, old_maps, new_yml))
+        notes.update(silent)
     return cards, files
 
 
@@ -284,10 +316,15 @@ def comment(cards, total, img, raw_maps, dirs, review_link, evidence_link, limit
               "| Kind | Proposed | Cards |", "|---|---|---|"]
     lines += [f"| {k} | {p} | {v} |" for (k, p), v in sorted(n.items(), key=lambda x: (KINDS.index(x[0][0]), x[0][1]))]
     lines.append("")
+    present = [k for k in CONNECTIVITY if any(c["kind"] == k for c in cards)]
     for kind in KINDS:
         sel = [c for c in cards if c["kind"] == kind]
         if not sel:
             continue
+        if kind == present[0] if kind in CONNECTIVITY else False:
+            lines += [f"<details><summary>Connectivity of the drawing ({sum(1 for c in cards if c['kind'] in CONNECTIVITY)} cards, least important)</summary>", "",
+                      "Connectivity of a pathway follows from the stoichiometric model, not from how the map looks, so a change in "
+                      "these cards does not show a model problem.", ""]
         lines += [f"**{kind}**", ""]
         for c in sel:
             if c["proposal"] == "accept":
@@ -296,23 +333,12 @@ def comment(cards, total, img, raw_maps, dirs, review_link, evidence_link, limit
             body = card_md(c, img, raw_maps, dirs)
             lines += [f"<details><summary>{c['id']} {c['title']} ({c['proposal']})</summary>", "", body, "", "</details>", ""]
         lines.append("")
+        if kind in CONNECTIVITY and kind == present[-1]:
+            lines += ["</details>", ""]
     if decided:
         lines += [f"<details><summary>Decided ({len(decided)})</summary>", "", "| Card | Decision | Note |", "|---|---|---|"]
         lines += [f"| {c['id']} {c['title']} | {c['decision']['decision']} | {c['decision']['note']} |" for c in decided]
         lines += ["", "</details>", ""]
-    lost = (notes or {}).get("gene_boxes_lost") or {}
-    grown = (notes or {}).get("area_grown_percent") or {}
-    if lost or grown:
-        lines += ["<details><summary>Changes that no card lists</summary>", ""]
-        if lost:
-            lines += [f"Reactions that lost all their gene boxes although the model gives them genes: "
-                      f"{sum(len(v) for v in lost.values())} on {len(lost)} maps (all in `evidence.json`).", "",
-                      "| Map | Reactions | First |", "|---|---|---|"]
-            lines += [f"| {m} | {len(v)} | {', '.join(v[:5])} |" for m, v in sorted(lost.items(), key=lambda x: -len(x[1]))[:15]]
-            lines.append("")
-        if grown:
-            lines += ["Maps whose area grew by more than 15%: " + ", ".join(f"{m} (+{p}%)" for m, p in sorted(grown.items(), key=lambda x: -x[1])), ""]
-        lines += ["</details>", ""]
     text = "\n".join(lines)
     if len(text) > limit:
         text = text[:limit].rsplit("\n", 1)[0] + f"\n\nThe comment is cut here; the rest is on the [full review page]({review_link})."

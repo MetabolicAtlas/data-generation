@@ -4,15 +4,19 @@ After an update, the pull request of the maps repository has a comment "Maps to 
 
 ## Cards
 
+The cards are in the order in which a check is most likely to find something. Connectivity is last and collapsed: a pathway is connected in the stoichiometric model, not on the drawing, so a changed drawing does not show a model problem.
+
 | Kind | Cause | Proposed |
 |---|---|---|
-| removed | the model removed a reaction, and no route of reactions joins its substrate to its product on the map any more | decide: leave the gap, draw a replacement, or raise a model issue |
-| island | reactions are not connected to the rest of a map and were not isolated before; the card names the removed reactions that joined them, or says that the editor added them | decide |
 | metabolite missing | a drawn reaction lacks one of its main metabolites | decide |
-| invalid reference | the map names a reaction or gene that is not in the model | decide |
-| relocated | the model moved a removed reaction to another compartment | accept when one counterpart with the same gene rule exists, otherwise check |
+| invalid reference | the map names a reaction or gene that is not in the model; references that were already invalid in the previous map are not listed | decide |
+| area changed | the area of a map grew or shrank by more than 15%; the crops show the whole map before and after | decide |
+| gene boxes missing | the model gives a reaction genes and the map draws none of them; one card per map | decide |
+| relocated | the model moved a removed reaction to another compartment; the map follows the model | accept when one counterpart with the same non-empty gene rule exists, otherwise check |
+| island | reactions are not connected to the rest of a map and were not isolated before; the card names the removed reactions that joined them, or says that the editor added them | decide |
+| removed | the model removed a reaction, and no route of reactions joins its substrate to its product on the map any more | decide |
 
-A card has an id (C01, ...), a key, the maps and reactions it concerns, a proposal with its reason, and crops of the map before and after (the reactions concerned are red). Below the cards, "Changes that no card lists" gives the reactions that lost all their gene boxes although the model gives them genes, and the maps whose area grew by more than 15%.
+A card has an id (C01, ...), a key, the maps and reactions it concerns, a proposal with its reason, and crops of the map before and after (the reactions concerned are red).
 
 ## Looking closer
 

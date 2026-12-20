@@ -104,6 +104,8 @@ def problems(maps, old_maps, reactions, genes, log_rows):
         if b"data-transport=" in svg[:3000]:
             continue  # written whole from the model
         bad = invalid_references(svg, reactions, genes) if reactions is not None and genes is not None else []
+        if name in old_maps and bad:  # references that were already invalid in the previous map are not a change
+            bad = sorted(set(bad) - set(invalid_references(old_maps[name], reactions, genes)))
         if bad:
             out.append({"map": name, "kind": "invalid reference", "items": bad})
         isl = new_islands(old_maps.get(name), svg, moved)
